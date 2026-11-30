@@ -1,5 +1,14 @@
 # @amos.com/react-amos-js
 
+## 0.15.0
+
+### Minor Changes
+
+- Uses `@amos.com/amos-js` 0.15.0.
+  
+  - **Breaking:** `getOnboardingFormSrc` is no longer re-exported, because the SDK no longer exports it. An iframe built from that address could not work; use `AmosOnboarding`.
+  - `AmosOnboarding`: `onApplicationCreated` is called once when two create requests overlap, the application is no longer read twice on some loads, and the loading skeleton no longer shows an EIN field.
+
 ## 0.14.1
 
 ### Patch Changes
