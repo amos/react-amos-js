@@ -14,9 +14,9 @@ npm install @amos.com/react-amos-js @amos.com/node
 
 ## What it gives you
 
-- React components for the iframe payment method forms: `AmosCreditCardPaymentMethodForm`, `AmosBankAccountPaymentMethodForm`, `AmosGooglePayButton`, `AmosApplePayButton`.
+- React components for the iframe payment method forms: `AmosCreditCardPaymentMethodForm`, `AmosBankAccountPaymentMethodForm`, `AmosGooglePayButton`, `AmosApplePayButton`, `AmosBitcoinCheckout`.
 - `AmosExternalBankAccountForm` (link a bank account to pay out to) and `AmosOnboarding` (the legal entity application), with `confirmExternalBankAccount`, `refreshExternalBankAccount` and `refreshOnboarding`.
-- React-flavoured iframe message helpers that accept a React `ref`: `validateForm({ iframeRef })`, `confirmPayment({ iframeRef, token })`, `confirmSetup({ iframeRef, token })`, `resetForm({ iframeRef })`, `focusField({ iframeRef, field })`.
+- React-flavoured iframe message helpers that accept a React `ref`: `validateForm({ iframeRef })`, `confirmPayment({ iframeRef, token })`, `confirmSetup({ iframeRef, token })`, `confirmBitcoinPayment({ iframeRef, token })`, `resetForm({ iframeRef })`, `focusField({ iframeRef, field })`.
 - Re-exports of the `@amos.com/amos-js` helpers and types that come up in client code: `createMessage`, `decodeJwt`, `getEmbedOrigin`, `formatGooglePayPaymentData`, `resetForm`, `focusField`, `openPlaidPopupLink`, `plaidAccountIdFromMetadata`, `ConfirmPaymentResult`, `ConfirmSetupResult`, `FormattedGooglePayPaymentData`, `WalletCustomerCreateAttributes`, `WalletPostalAddress`, `WalletContactRequirements`, `Appearance`, `OnboardingAppearance`, `FontSource`, `AppearanceRuleSelector`, `Message`, `PaymentMethodFormDefaultValues`, `PaymentMethodFormField`, `ExternalBankAccountConfirmResult`, `ExternalBankAccountScreen`, etc.
 
 > **Note:** `@amos.com/react-amos-js` is the client-side half of the Amos integration. For end-to-end payment processing you also need `@amos.com/node` on your server (creating payment intents, handling webhooks, etc.). The same `@amos.com/node` package is listed as a peer dependency so you can import its OpenAPI types in client-side TypeScript code.
@@ -56,6 +56,58 @@ The key differences between the express and non-express payment flows are:
 - The express payment method components accept `onConfirm`. Create a payment intent, then `await confirmPayment(token)`.
 - You do not call `validateForm` in an express flow.
 - You call `confirmPayment` inside `onConfirm` (the SDK does not auto-confirm).
+
+### Bitcoin
+
+Bitcoin is paid from the payer's own wallet, so the result arrives minutes after the confirm, not inside it.
+
+1. Render `AmosBitcoinCheckout`. It shows a short notice.
+2. When the payer submits your form, create a USD payment intent on your server and pass the embed token to `confirmBitcoinPayment({ iframeRef, token })` straight away. The token lasts 10 seconds.
+3. The iframe shows a QR code and `onCheckoutStarted({ expiresAt })` is called. Show a waiting state on your page.
+4. The Promise resolves `{ status: "succeeded", paymentIntent }` when the payment arrives, or `{ status: "failed", error: "expired" }` when the QR code expires unpaid. After an expiry, create a new payment intent and call `confirmBitcoinPayment` again.
+
+```tsx
+import {
+  AmosBitcoinCheckout,
+  confirmBitcoinPayment,
+  isConfirmTimeout,
+} from "@amos.com/react-amos-js";
+import { useRef, useState } from "react";
+
+function BitcoinPayment({ renderToken }: { renderToken: string }) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [waiting, setWaiting] = useState(false);
+
+  async function pay() {
+    const { token } = await createPaymentIntentOnYourServer();
+    const result = await confirmBitcoinPayment({ iframeRef, token });
+    setWaiting(false);
+
+    if (result.status === "succeeded") {
+      showThankYou();
+    } else if (isConfirmTimeout(result)) {
+      // Uncertain: the payer may still pay. Check the intent on your server.
+    } else if ("error" in result && result.error === "expired") {
+      // Offer to try again with a new payment intent.
+    }
+  }
+
+  return (
+    <>
+      <AmosBitcoinCheckout
+        ref={iframeRef}
+        renderToken={renderToken}
+        onCheckoutStarted={() => setWaiting(true)}
+      />
+      <button type="button" onClick={pay} disabled={waiting}>
+        {waiting ? "Waiting for payment" : "Pay with bitcoin"}
+      </button>
+    </>
+  );
+}
+```
+
+A payer can still pay after your page stopped waiting, for example after they closed the tab. Record the payment on your server from the `payment_intent.succeeded` webhook or by retrieving the intent. Bitcoin payments are USD only, one-time only, and the payment method cannot be saved or used for a setup intent.
 
 ## Understanding the flow for creating and confirming setup intents
 
@@ -716,6 +768,31 @@ The whole legal entity application in one iframe. A new applicant starts by givi
 ### `refreshOnboarding({ iframeRef })`
 
 Reads the application again, e.g. after your server gets a `legal_entity_application.*` webhook or when the applicant returns to the tab.
+
+### `AmosBitcoinCheckout`
+
+The bitcoin checkout. It shows a short notice until `confirmBitcoinPayment` is called, then a QR code the payer scans with a bitcoin wallet.
+
+**Required props:**
+
+- `renderToken` (`string`) — its allowed payment methods must include bitcoin. Changing it remounts, which discards a QR code that is showing.
+
+**Optional props:**
+
+- `onCheckoutStarted` (`({ expiresAt }) => void`) — the QR code is on screen and the iframe is waiting for the payer. `expiresAt` is the ISO 8601 time the QR code stops being payable.
+- `appearance` (`Appearance`).
+- `ref` and other iframe props, as on the card form.
+
+### `confirmBitcoinPayment({ iframeRef, token })`
+
+Starts the checkout in `AmosBitcoinCheckout` and waits for the payer. Resolves `ConfirmBitcoinPaymentResult`:
+
+- `{ status: "succeeded", paymentIntent }` — the payment arrived.
+- `{ status: "failed", error: "expired" }` — the QR code expired unpaid.
+- `{ status: "failed" }` — the checkout could not start.
+- `{ status: "failed", error: "timeout" }` — the iframe did not answer: no QR code within 15 seconds, or no result by 15 seconds after the expiry. Uncertain, not a decline; `isConfirmTimeout(result)` detects it.
+
+Unlike `confirmPayment`, the Promise stays pending while the payer scans and pays, which can take minutes.
 
 ### `AmosGooglePayButton`
 

@@ -1,5 +1,16 @@
 # @amos.com/react-amos-js
 
+## 0.16.0
+
+### Minor Changes
+
+- Bitcoin checkout, on `@amos.com/amos-js` 0.16.0.
+  
+  - `AmosBitcoinCheckout` renders an iframe that shows a QR code the payer scans with a bitcoin wallet. `onCheckoutStarted({ expiresAt })` is called when the QR code is on screen.
+  - `confirmBitcoinPayment({ iframeRef, token })` starts the checkout and resolves when the payment arrives (`succeeded`), when the QR code expires unpaid (`failed` with `error: "expired"`), or when the checkout could not start (`failed`). Unlike `confirmPayment`, it stays pending while the payer pays, which can take minutes.
+  
+  The bitcoin iframe is not available in every environment yet. Until it is, the mounted frame does not load.
+
 ## 0.15.0
 
 ### Minor Changes

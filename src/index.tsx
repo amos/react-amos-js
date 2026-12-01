@@ -3,15 +3,18 @@
 import {
   type AmosApplePayButtonOptions,
   type AmosBankAccountPaymentMethodFormOptions,
+  type AmosBitcoinCheckoutOptions,
   type AmosCreditCardPaymentMethodFormOptions,
   type AmosExternalBankAccountFormOptions,
   type AmosGooglePayButtonOptions,
   type AmosOnboardingOptions,
+  confirmBitcoinPayment as amosConfirmBitcoinPayment,
   confirmPayment as amosConfirmPayment,
   confirmSetup as amosConfirmSetup,
   focusField as amosFocusField,
   resetForm as amosResetForm,
   validateForm as amosValidateForm,
+  type ConfirmBitcoinPaymentResult,
   type ConfirmPaymentResult,
   type ConfirmSetupResult,
   type CreditCardAdditionalFields,
@@ -19,6 +22,7 @@ import {
   type ExternalBankAccountConfirmResult,
   mountAmosApplePayButton,
   mountAmosBankAccountPaymentMethodForm,
+  mountAmosBitcoinCheckout,
   mountAmosCreditCardPaymentMethodForm,
   mountAmosExternalBankAccountForm,
   mountAmosGooglePayButton,
@@ -536,6 +540,77 @@ export function refreshExternalBankAccount({
   iframeRef: IframeRef;
 }): void {
   refreshExternalBankAccountIntent({ iframe: resolveIframe(iframeRef) });
+}
+
+type AmosBitcoinCheckoutProps = IframePassthroughProps &
+  Omit<AmosBitcoinCheckoutOptions, RevealCallbacks>;
+
+/**
+ * The bitcoin checkout. It shows a short notice until you call
+ * {@link confirmBitcoinPayment}, then a QR code the payer scans with a
+ * bitcoin wallet. `onCheckoutStarted` is called when the QR code is on
+ * screen.
+ *
+ * Changing `renderToken` mounts the checkout again, which discards a QR
+ * code that is showing.
+ */
+export function AmosBitcoinCheckout({
+  ref,
+  renderToken,
+  appearance,
+  onCheckoutStarted,
+  style,
+  ...rest
+}: AmosBitcoinCheckoutProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useAmosEmbed({
+    containerRef,
+    iframeRef: ref as ForwardedIframeRef,
+    mount: mountAmosBitcoinCheckout,
+    options: { renderToken, appearance, onCheckoutStarted },
+    remountDeps: [renderToken],
+    iframePassthrough: { style, ...rest },
+  });
+
+  return <div ref={containerRef} />;
+}
+
+/**
+ * Start a bitcoin checkout in {@link AmosBitcoinCheckout} and wait for
+ * the payer.
+ *
+ * Pass the embed JWT (`token`) returned by your server's
+ * `POST /payment_intents` call, right after creating it: the token lasts
+ * 10 seconds.
+ *
+ * Unlike {@link confirmPayment}, the Promise stays pending while the
+ * payer scans and pays, which can take minutes. It resolves
+ * `{ status: "succeeded", paymentIntent }` when the payment arrives,
+ * `{ status: "failed", error: "expired" }` when the QR code expires
+ * unpaid, `{ status: "failed" }` when the checkout could not start, or
+ * `{ status: "failed", error: "timeout" }` when the iframe did not
+ * answer. Use `isConfirmTimeout(result)` for the last one: it is
+ * uncertain, not a decline.
+ *
+ * This is not settlement proof. A payer can still pay after your page
+ * stopped waiting, so record the payment from the
+ * `payment_intent.succeeded` webhook or by retrieving the intent.
+ */
+export function confirmBitcoinPayment({
+  iframeRef,
+  token,
+}: {
+  iframeRef: IframeRef;
+} & Pick<
+  components["schemas"]["EmbedToken"],
+  "token"
+>): Promise<ConfirmBitcoinPaymentResult> {
+  const iframe = resolveIframe(iframeRef);
+  if (!token) {
+    return Promise.resolve({ status: "failed" });
+  }
+  return amosConfirmBitcoinPayment({ iframe, token });
 }
 
 type AmosOnboardingProps = IframePassthroughProps & AmosOnboardingOptions;
