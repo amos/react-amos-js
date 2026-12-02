@@ -680,6 +680,14 @@ export function refreshOnboarding({
   refreshOnboardingIframe({ iframe: resolveIframe(iframeRef) });
 }
 
+/**
+ * `Omit` for a union. Plain `Omit` merges the members, which would let a
+ * wallet button take neither or both of `onConfirm` and `onSetup`.
+ */
+type OmitFromEach<TUnion, TKey extends PropertyKey> = TUnion extends unknown
+  ? Omit<TUnion, TKey>
+  : never;
+
 /** What the wallet buttons take in place of the mount helpers' iframe options. */
 type WalletButtonOwnProps = {
   ref?: ForwardedIframeRef;
@@ -687,7 +695,7 @@ type WalletButtonOwnProps = {
   iframeProps?: IframePassthroughProps;
 };
 
-type AmosGooglePayButtonProps = Omit<
+type AmosGooglePayButtonProps = OmitFromEach<
   AmosGooglePayButtonOptions,
   RevealCallbacks | "iframeClassName" | "iframeStyle"
 > &
@@ -697,18 +705,21 @@ type AmosGooglePayButtonProps = Omit<
  * Renders the secure Google Pay iframe button. A button-shaped
  * skeleton is painted in the parent document on first render (including
  * SSR) so the slot height is reserved before the iframe loads.
+ *
+ * Pass `amount` and `onConfirm` to charge now, or `setup` and `onSetup` to
+ * save the card without charging it.
  */
 export function AmosGooglePayButton({
   ref,
   renderToken,
-  amount,
   merchantName,
   height = "48px",
   buttonProps,
   phoneRequired,
   shippingAddressRequired,
   iframeProps,
-  onConfirm,
+  // `amount` and `onConfirm` to charge, or `setup` and `onSetup` to save.
+  ...chargeOrSetup
 }: AmosGooglePayButtonProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const borderRadius = resolveWalletButtonSkeletonBorderRadius({
@@ -722,15 +733,16 @@ export function AmosGooglePayButton({
     mount: mountAmosGooglePayButton,
     options: {
       renderToken,
-      amount,
       merchantName,
       height,
       buttonProps,
       phoneRequired,
       shippingAddressRequired,
-      onConfirm,
+      ...chargeOrSetup,
     },
-    remountDeps: [renderToken],
+    // A button that switches between charging and saving starts over, so
+    // the other mode's options don't linger in the mounted controller.
+    remountDeps: [renderToken, chargeOrSetup.setup !== undefined],
     iframePassthrough: iframeProps ?? {},
   });
 
@@ -743,7 +755,7 @@ export function AmosGooglePayButton({
   );
 }
 
-type AmosApplePayButtonProps = Omit<
+type AmosApplePayButtonProps = OmitFromEach<
   AmosApplePayButtonOptions,
   RevealCallbacks | "iframeClassName" | "iframeStyle"
 > &
@@ -753,18 +765,22 @@ type AmosApplePayButtonProps = Omit<
  * Renders the secure Apple Pay iframe button. A button-shaped
  * skeleton is painted in the parent document on first render (including
  * SSR) so the slot height is reserved before the iframe loads.
+ *
+ * Pass `amount` and `onConfirm` to charge now, or `setup` (the description
+ * and management URL Apple requires) and `onSetup` to save the card
+ * without charging it.
  */
 export function AmosApplePayButton({
   ref,
   renderToken,
-  amount,
   merchantName,
   height = "48px",
   buttonProps,
   phoneRequired,
   shippingAddressRequired,
   iframeProps,
-  onConfirm,
+  // `amount` and `onConfirm` to charge, or `setup` and `onSetup` to save.
+  ...chargeOrSetup
 }: AmosApplePayButtonProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const borderRadius = resolveWalletButtonSkeletonBorderRadius({
@@ -778,15 +794,16 @@ export function AmosApplePayButton({
     mount: mountAmosApplePayButton,
     options: {
       renderToken,
-      amount,
       merchantName,
       height,
       buttonProps,
       phoneRequired,
       shippingAddressRequired,
-      onConfirm,
+      ...chargeOrSetup,
     },
-    remountDeps: [renderToken],
+    // A button that switches between charging and saving starts over, so
+    // the other mode's options don't linger in the mounted controller.
+    remountDeps: [renderToken, chargeOrSetup.setup !== undefined],
     iframePassthrough: iframeProps ?? {},
   });
 

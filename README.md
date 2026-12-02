@@ -117,7 +117,7 @@ Setup intents are used to save payment methods for future use (e.g. recurring pa
 - On the client, `await confirmSetup({ iframeRef, token })` instead of `confirmPayment({ iframeRef, token })`. `confirmSetup` reads `setup_intent_id` from the JWT; it does not need `account_id`.
 - Both resolve with a status and the matching intent object when the confirm API returned a body (`ConfirmPaymentResult` / `ConfirmSetupResult`).
 
-The same `AmosCreditCardPaymentMethodForm` / `AmosBankAccountPaymentMethodForm` components support both payment intents and setup intents — they are differentiated by which confirmation function you call. For bank setup, pass `intent="setup"` so Plaid is always shown (unless the render token disables verification).
+The same `AmosCreditCardPaymentMethodForm` / `AmosBankAccountPaymentMethodForm` components support both payment intents and setup intents — they are differentiated by which confirmation function you call. `AmosGooglePayButton` and `AmosApplePayButton` are different: a wallet has to be asked up front for a card that can be saved, so you render the button with `setup` and `onSetup` (see "Saving a wallet card without charging it"). For bank setup, pass `intent="setup"` so Plaid is always shown (unless the render token disables verification).
 
 ## Understanding PCI DSS compliance requirements
 
@@ -406,6 +406,43 @@ Optional visuals:
   onConfirm={handleConfirm}
 />
 ```
+
+### Saving a wallet card without charging it (Google Pay and Apple Pay)
+
+To save the payer's Apple Pay or Google Pay card for later (a subscription, a pledge, a card on file) pass `setup` and `onSetup` in place of `amount` and `onConfirm`. The sheet shows no final amount, and nothing is charged.
+
+```tsx
+<AmosGooglePayButton
+  renderToken={renderToken}
+  merchantName="Example Store"
+  setup
+  onSetup={async ({ customerCreateAttributes, confirmSetup }) => {
+    // Create a setup intent on your server (POST /setup_intents).
+    const { token } = await createSetupIntent({ customerCreateAttributes });
+    return confirmSetup(token);
+  }}
+/>
+
+<AmosApplePayButton
+  renderToken={renderToken}
+  merchantName="Example Store"
+  setup={{
+    paymentDescription: "Monthly gift to Example Store",
+    managementURL: "https://store.example/account/payment-methods",
+  }}
+  onSetup={async ({ customerCreateAttributes, confirmSetup }) => {
+    const { token } = await createSetupIntent({ customerCreateAttributes });
+    return confirmSetup(token);
+  }}
+/>
+```
+
+A button either charges or saves: pass `amount` and `onConfirm`, or `setup` and `onSetup`, not both (TypeScript rejects a mix). A card authorized in a setup sheet can't be confirmed against a payment intent, and the reverse. Switching a rendered button between the two remounts its iframe.
+
+A payment sheet returns a card that is good for one charge, so a setup sheet asks the wallet for one you can charge again. That changes what the payer is offered:
+
+- **Google Pay** only offers cards saved to the payer's Google Account. A card that exists only on the payer's device is not offered.
+- **Apple Pay** asks for a merchant token with a recurring payment request, which Apple requires you to describe. `paymentDescription` is shown in the sheet. `managementURL` must be an `https` page on your site where the payer can update or remove the saved payment method; Apple links to it from the payer's Wallet. The button stays disabled until both are valid, and it does not appear on devices older than iOS 16 or macOS 13.
 
 ### Saving a payment method with setup intent (credit card)
 
@@ -801,8 +838,11 @@ Renders the secure Google Pay iframe button (express checkout flow). A button-sh
 **Required props:**
 
 - `renderToken` (`string`)
-- `amount` (`string`) — major-currency decimal string shown in the wallet sheet (e.g. `"50.00"` for $50.00). The iframe converts this to cents in `paymentIntentCreateAttributes.amount`.
 - `merchantName` (`string`)
+- Either `amount` and `onConfirm` to charge now, or `setup` and `onSetup` to save the card without charging it.
+- `amount` (`string`) — major-currency decimal string shown in the wallet sheet (e.g. `"50.00"` for $50.00). The iframe converts this to cents in `paymentIntentCreateAttributes.amount`.
+- `setup` (`true`) — save the card instead of charging it. The sheet shows no final amount and only offers cards saved to the payer's Google Account.
+- `onSetup` (callback receiving `{ customerCreateAttributes, confirmSetup }`. Create a setup intent, then `return confirmSetup(token)` — `Promise<ConfirmSetupResult>`).
 - `onConfirm` (callback receiving `{ paymentIntentCreateAttributes, customerCreateAttributes, confirmPayment }`. Create a payment intent, then `return confirmPayment(token)` — `Promise<ConfirmPaymentResult>`). `customerCreateAttributes` is `WalletCustomerCreateAttributes`, not `CreateCustomerInput` — map it on your server. Nested `billingAddress` / `shippingAddress` use Amos billing field names (`address_line1`, `state`, `postal_code`). `phone` and `shippingAddress` are omitted unless you passed `phoneRequired` / `shippingAddressRequired`.
 
 **Optional props:**
@@ -823,7 +863,7 @@ Renders the secure Google Pay iframe button (express checkout flow). A button-sh
 
 ### `AmosApplePayButton`
 
-Renders the secure Apple Pay iframe button (express checkout flow). Same required props and callbacks as `AmosGooglePayButton`. A button-shaped skeleton with an opaque background is shown immediately. The iframe stays at opacity 1 with an explicit pixel width and height, and is `inert`, until appearance is applied, or for 1.5s after the postMessage handshake starts (`IFRAME_READY`) if appearance never acks.
+Renders the secure Apple Pay iframe button (express checkout flow). Same required props and callbacks as `AmosGooglePayButton`, except that `setup` is `ApplePaySetupOptions` (`{ paymentDescription: string; managementURL: string }`, both required by Apple) instead of `true`. A button-shaped skeleton with an opaque background is shown immediately. The iframe stays at opacity 1 with an explicit pixel width and height, and is `inert`, until appearance is applied, or for 1.5s after the postMessage handshake starts (`IFRAME_READY`) if appearance never acks.
 
 **Optional props:**
 
