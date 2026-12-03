@@ -166,7 +166,7 @@ What to know when passing it as a prop:
 
 - `themeVariables`, `fonts` and `rules` each use a **replace** model: a new value replaces the whole set, and leaving a key out keeps the previous one.
 - Changing the prop restyles the mounted form; it does not remount it.
-- Each component passes on only the props whose identity changed since the last render, so a new callback does not re-send `appearance` or `defaultValues`. An inline `appearance={{ … }}` is a new object on every render; keep it in a constant or `useMemo` to avoid re-sending it.
+- Inline objects are fine. Each component hands the mounted iframe only the props whose identity changed, and `@amos.com/amos-js` compares those by value before posting, so an inline `appearance={{ … }}` with the same contents sends nothing.
 - A `cssSrc` stylesheet is fetched by the iframe, which uses only its `@font-face` rules; `@import` and every other rule are ignored. The stylesheet's host must send `Access-Control-Allow-Origin` (Google Fonts does); without it the form keeps its fallback font.
 
 ### Application form
@@ -381,7 +381,7 @@ Do not call `validateForm` from the host in an express flow — create a payment
 
 `customerCreateAttributes` is `WalletCustomerCreateAttributes`, not `CreateCustomerInput`. Nested `billingAddress` / `shippingAddress` use Amos billing field names (`address_line1`, `state`, `postal_code`). `phone` and `shippingAddress` are omitted unless you opted in.
 
-On Safari, Apple Pay uses the native payment sheet. On other browsers, Apple's QR handoff opens in a popup (`pay.apple.com`); while that popup is open, the SDK shows a waiting overlay with **Cancel payment**. After the buyer authorizes, Cancel is removed and the overlay shows **Completing your payment…** until `onConfirm` settles.
+On Safari, Apple Pay uses the native payment sheet. On other browsers, Apple's QR handoff opens in a popup (`pay.apple.com`); while that popup is open, the SDK shows a waiting overlay with **Cancel payment**. After the buyer authorizes, Cancel is removed and the overlay shows **Completing your payment…** until `onConfirm` settles. A button that saves the card says **Finish saving your card…**, **Cancel** and **Saving your card…** instead, because nothing is charged in the sheet.
 
 Optional visuals:
 
@@ -409,7 +409,7 @@ Optional visuals:
 
 ### Saving a wallet card without charging it (Google Pay and Apple Pay)
 
-To save the payer's Apple Pay or Google Pay card for later (a subscription, a pledge, a card on file) pass `setup` and `onSetup` in place of `amount` and `onConfirm`. The sheet shows no final amount, and nothing is charged.
+To save the payer's Apple Pay or Google Pay card for later (a subscription, a pledge, a card on file) pass `setup` and `onSetup` in place of `amount` and `onConfirm`. Nothing is charged in the sheet.
 
 ```tsx
 <AmosGooglePayButton
@@ -436,6 +436,32 @@ To save the payer's Apple Pay or Google Pay card for later (a subscription, a pl
   }}
 />
 ```
+
+By default the sheet shows $0.00. If you will charge the saved card (a $25 monthly gift, say), add `recurring` so the sheet shows that instead:
+
+```tsx
+<AmosGooglePayButton
+  renderToken={renderToken}
+  merchantName="Example Store"
+  setup={{ recurring: { amount: "25.00" } }}
+  onSetup={handleSetup}
+/>
+
+<AmosApplePayButton
+  renderToken={renderToken}
+  merchantName="Example Store"
+  setup={{
+    paymentDescription: "$25 monthly gift to Example Store",
+    managementURL: "https://store.example/account/payment-methods",
+    recurring: { amount: "25.00", intervalUnit: "month" },
+  }}
+  onSetup={handleSetup}
+/>
+```
+
+`recurring` is `WalletRecurringCharge`: `amount` (major-currency string), `intervalUnit` (`"day"`, `"month"` or `"year"`, default `"month"`) and `intervalCount` (default `1`). It only changes what the sheet shows. Nothing is charged when the payer authorizes, and Amos doesn't schedule anything from it: create the subscription or charge yourself, as before. Apple shows it as a recurring payment with its interval. Google shows the amount as an estimated total and has no place for the interval, so say how often you charge on your page. Embeds that predate `recurring` ignore it and show $0.00.
+
+Changing `setup` (a new amount, say) updates the mounted button. Inline objects and callbacks are fine: values are compared by content before anything is sent to the iframe, and the latest `onSetup` or `onConfirm` is the one called when the payer authorizes. The iframe remounts only when `renderToken` changes or the button switches between charging and saving.
 
 A button either charges or saves: pass `amount` and `onConfirm`, or `setup` and `onSetup`, not both (TypeScript rejects a mix). A card authorized in a setup sheet can't be confirmed against a payment intent, and the reverse. Switching a rendered button between the two remounts its iframe.
 
@@ -841,7 +867,7 @@ Renders the secure Google Pay iframe button (express checkout flow). A button-sh
 - `merchantName` (`string`)
 - Either `amount` and `onConfirm` to charge now, or `setup` and `onSetup` to save the card without charging it.
 - `amount` (`string`) — major-currency decimal string shown in the wallet sheet (e.g. `"50.00"` for $50.00). The iframe converts this to cents in `paymentIntentCreateAttributes.amount`.
-- `setup` (`true`) — save the card instead of charging it. The sheet shows no final amount and only offers cards saved to the payer's Google Account.
+- `setup` (`true | GooglePaySetupOptions`) — save the card instead of charging it. `true` shows $0.00; `{ recurring: { amount } }` shows what you will charge as an estimated total. The sheet only offers cards saved to the payer's Google Account.
 - `onSetup` (callback receiving `{ customerCreateAttributes, confirmSetup }`. Create a setup intent, then `return confirmSetup(token)` — `Promise<ConfirmSetupResult>`).
 - `onConfirm` (callback receiving `{ paymentIntentCreateAttributes, customerCreateAttributes, confirmPayment }`. Create a payment intent, then `return confirmPayment(token)` — `Promise<ConfirmPaymentResult>`). `customerCreateAttributes` is `WalletCustomerCreateAttributes`, not `CreateCustomerInput` — map it on your server. Nested `billingAddress` / `shippingAddress` use Amos billing field names (`address_line1`, `state`, `postal_code`). `phone` and `shippingAddress` are omitted unless you passed `phoneRequired` / `shippingAddressRequired`.
 
@@ -863,7 +889,7 @@ Renders the secure Google Pay iframe button (express checkout flow). A button-sh
 
 ### `AmosApplePayButton`
 
-Renders the secure Apple Pay iframe button (express checkout flow). Same required props and callbacks as `AmosGooglePayButton`, except that `setup` is `ApplePaySetupOptions` (`{ paymentDescription: string; managementURL: string }`, both required by Apple) instead of `true`. A button-shaped skeleton with an opaque background is shown immediately. The iframe stays at opacity 1 with an explicit pixel width and height, and is `inert`, until appearance is applied, or for 1.5s after the postMessage handshake starts (`IFRAME_READY`) if appearance never acks.
+Renders the secure Apple Pay iframe button (express checkout flow). Same required props and callbacks as `AmosGooglePayButton`, except that `setup` is `ApplePaySetupOptions` (`{ paymentDescription: string; managementURL: string; recurring?: WalletRecurringCharge }`; Apple requires the first two) instead of `true | GooglePaySetupOptions`. A button-shaped skeleton with an opaque background is shown immediately. The iframe stays at opacity 1 with an explicit pixel width and height, and is `inert`, until appearance is applied, or for 1.5s after the postMessage handshake starts (`IFRAME_READY`) if appearance never acks.
 
 **Optional props:**
 
@@ -885,7 +911,7 @@ Renders the secure Apple Pay iframe button (express checkout flow). Same require
 />
 ```
 
-Only Amos domains need Apple merchant registration. The button and `ApplePaySession` run inside the Amos embed iframe. On Safari, the native payment sheet is used. On other browsers, Apple's QR handoff opens in a popup (`pay.apple.com`); while that popup is open, the SDK automatically shows a full-viewport waiting overlay on the host page with instructions and a **Cancel payment** button. After the buyer authorizes, the overlay switches to **Completing your payment…** and hides Cancel so the donor cannot double-pay. You do not need to implement popup or overlay handling yourself.
+Only Amos domains need Apple merchant registration. The button and `ApplePaySession` run inside the Amos embed iframe. On Safari, the native payment sheet is used. On other browsers, Apple's QR handoff opens in a popup (`pay.apple.com`); while that popup is open, the SDK automatically shows a full-viewport waiting overlay on the host page with instructions and a **Cancel payment** button. After the buyer authorizes, the overlay switches to **Completing your payment…** and hides Cancel so the payer cannot double-pay. A button that saves the card uses setup copy instead (**Finish saving your card…**, **Cancel**, **Saving your card…**). You do not need to implement popup or overlay handling yourself.
 
 ### `formatGooglePayPaymentData({ paymentData })`
 
@@ -983,7 +1009,7 @@ useEffect(() => {
 - **Iframe sandbox**: mount helpers set `sandbox` before `src`. Card and bank frames use `PAYMENT_IFRAME_SANDBOX` (`allow-forms allow-same-origin allow-scripts`). Wallet frames use `WALLET_IFRAME_SANDBOX`, which also allows the payment-sheet popup (`allow-popups allow-popups-to-escape-sandbox`), and set `allow="payment"`. Hand-built iframes should copy the same attribute. Top-level navigation stays blocked. Host `sandbox`, `width`, and `height` props are ignored.
 - **Plaid Embedded Link (ACH verification)**: load `cdn.plaid.com` from the **parent** document (see CSP on `AmosBankAccountPaymentMethodForm`). Merchants do not proxy Pay API; the bank iframe mints link tokens. Pass `requireAchVerification` when the host wants Plaid, or `intent="setup"` to always show it, unless the render token disables verification. Toggling that prop hides or shows the existing Embedded handler — it does not reload Institution Search. Confirm still goes through the bank iframe so Amos can attach `plaid` to the payment method. While Link loads, the SDK shows a 350px pulse skeleton until `onLoad` (1.5s fallback) — do not overlay a host loader. After success the same slot is a connected-account row (institution name, mask, outline Disconnect) styled with existing `themeVariables`. Disconnect shows Institution Search again.
 - **Update-mode Plaid Link**: the bank component only mounts Embedded Institution Search. Micro-deposit re-entry needs a regular Link session; `AmosExternalBankAccountForm` opens one for you. If you build that flow by hand, call `openPlaidPopupLink()` yourself and always run its teardown, or the overlay and its `message` listeners stay behind and stack on the next attempt. Same CSP as the bank form (`script-src`/`frame-src` for `cdn.plaid.com` and `*.plaid.com`); the overlay is a `cdn.plaid.com` iframe in your document, not a window you can close.
-- **Apple Pay waiting overlay**: on browsers where Apple's QR handoff opens in a popup (non-Safari), `AmosApplePayButton` shows a fixed full-viewport overlay on the host page. **Cancel payment** is available until the buyer authorizes; after that the overlay shows **Completing your payment…** with no Cancel, then hides when `onConfirm` settles. Avoid stacking other fixed UI above it.
+- **Apple Pay waiting overlay**: on browsers where Apple's QR handoff opens in a popup (non-Safari), `AmosApplePayButton` shows a fixed full-viewport overlay on the host page. **Cancel payment** is available until the buyer authorizes; after that the overlay shows **Completing your payment…** with no Cancel, then hides when `onConfirm` settles. In setup mode the copy talks about saving the card, not a payment, and the overlay hides when `onSetup` settles. Avoid stacking other fixed UI above it.
 - **Going framework-free**: if you need to use Amos outside of React (vanilla JS, another framework, etc.), use [`@amos.com/amos-js`](../amos-js) directly.
 
 ---
