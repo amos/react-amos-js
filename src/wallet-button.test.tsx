@@ -162,4 +162,27 @@ describe("wallet buttons", () => {
     expect(mountedOptions(1)).toMatchObject({ amount: "50.00", onConfirm });
     expect(mountedOptions(1)).not.toHaveProperty("setup");
   });
+
+  test("Google Pay takes a recurring charge in place of setup", () => {
+    const render = (setup: true | { recurring: { amount: string } }) =>
+      act(() =>
+        root.render(
+          <AmosGooglePayButton
+            renderToken="render.jwt"
+            merchantName="Acme"
+            setup={setup}
+            onSetup={onSetup}
+          />,
+        ),
+      );
+
+    render(true);
+    render({ recurring: { amount: "25.00" } });
+
+    // Still saving the card, so the iframe stays mounted.
+    expect(amos.mount).toHaveBeenCalledTimes(1);
+    expect(amos.controllers[0]?.update).toHaveBeenLastCalledWith({
+      setup: { recurring: { amount: "25.00" } },
+    });
+  });
 });
