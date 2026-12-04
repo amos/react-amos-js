@@ -81,6 +81,23 @@ describe("wallet buttons", () => {
     expect(mountedOptions()).not.toHaveProperty("onSetup");
   });
 
+  test("passes onLoadError to the mount", () => {
+    const onLoadError = vi.fn();
+    act(() =>
+      root.render(
+        <AmosApplePayButton
+          renderToken="render.jwt"
+          merchantName="Acme"
+          amount="50.00"
+          onConfirm={onConfirm}
+          onLoadError={onLoadError}
+        />,
+      ),
+    );
+
+    expect(mountedOptions()).toMatchObject({ onLoadError });
+  });
+
   test("Google Pay mounts a button that saves the card", () => {
     act(() =>
       root.render(
