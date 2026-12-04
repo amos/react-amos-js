@@ -369,6 +369,7 @@ export function AmosCreditCardPaymentMethodForm({
   onCardBrandChanged,
   onPostalCodeChange,
   onEscapeKeyPressed,
+  onLoadError,
   additionalFields = DEFAULT_ADDITIONAL_FIELDS,
   billingAddressRequirement = "country",
   defaultValues,
@@ -391,6 +392,7 @@ export function AmosCreditCardPaymentMethodForm({
       onCardBrandChanged,
       onPostalCodeChange,
       onEscapeKeyPressed,
+      onLoadError,
     },
     remountDeps: [
       renderToken,
@@ -421,6 +423,7 @@ export function AmosBankAccountPaymentMethodForm({
   onValidityChange,
   onPostalCodeChange,
   onEscapeKeyPressed,
+  onLoadError,
   billingAddressRequirement = "country",
   defaultValues,
   requireAchVerification = false,
@@ -444,6 +447,7 @@ export function AmosBankAccountPaymentMethodForm({
       onValidityChange,
       onPostalCodeChange,
       onEscapeKeyPressed,
+      onLoadError,
     },
     // `requireAchVerification` is an update, not a remount: amos-js hides
     // Embedded Link instead of destroying it when the flag flips.

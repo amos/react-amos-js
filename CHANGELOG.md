@@ -1,5 +1,15 @@
 # @amos.com/react-amos-js
 
+## 0.19.0
+
+### Minor Changes
+
+- `onLoadError` on `AmosCreditCardPaymentMethodForm`, `AmosBankAccountPaymentMethodForm`, `AmosGooglePayButton` and `AmosApplePayButton`, from `@amos.com/amos-js` 0.19.0 (now pinned exactly).
+  
+  It is called once if the iframe has not posted `IFRAME_READY` within 15 seconds of mount, usually because `js.amos.com` is blocked on the device or network, so nothing inside the iframe can report it. `IframeLoadErrorEvent` and `IFRAME_LOAD_TIMEOUT_MS` are re-exported. Report the event to your own error tracker and tell the customer the payment fields could not load.
+  
+  Components without `onLoadError` are unchanged.
+
 ## 0.18.0
 
 ### Minor Changes
