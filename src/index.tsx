@@ -85,6 +85,10 @@ export function validateForm({
  * `isConfirmTimeout(result)` — a timeout is not a decline; the charge
  * may still settle. Embed `/confirm` aborts at 10s and posts the same
  * timeout result.
+ *
+ * `{ status: "failed", error: "token_expired" }` means the embed token
+ * expired before the confirm (`isConfirmTokenExpired(result)`). Nothing
+ * was charged: get a new token from your server and confirm again.
  */
 export function confirmPayment({
   iframeRef,
